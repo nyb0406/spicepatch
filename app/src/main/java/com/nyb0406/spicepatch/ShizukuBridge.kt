@@ -144,7 +144,7 @@ object ShizukuBridge {
         val currentStatus = refreshStatus(ctx)
         if (currentStatus != ShizukuStatus.READY) {
             return@withContext Result.failure(
-                IllegalStateException("Shizuku ready nahi hai ($currentStatus).")
+                IllegalStateException("Shizuku is not ready ($currentStatus).")
             )
         }
 

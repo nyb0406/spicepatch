@@ -43,10 +43,10 @@ class InstallResultReceiver : BroadcastReceiver() {
                     confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     runCatching {
                         context.startActivity(confirmIntent)
-                        InstallStatusBus.post("Install prompt khul gaya — confirmation approve karein.")
+                        InstallStatusBus.post("Install prompt opened — please confirm installation.")
                     }.onFailure { err ->
                         InstallStatusBus.post(
-                            "Install prompt open nahi ho paya: ${err.message ?: "Unknown error"}"
+                            "Could not open install prompt: ${err.message ?: "Unknown error"}"
                         )
                     }
                 } else {
@@ -65,7 +65,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_FAILURE_CONFLICT -> {
                 InstallStatusBus.post(
                     "Install conflict: signature mismatch with existing app. " +
-                        "Pehle '1. Uninstall Original' tap karein, phir install karein."
+                        "Tap '1. Uninstall Original' first, then install."
                 )
             }
 

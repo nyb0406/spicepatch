@@ -112,7 +112,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
     var selectedTarget by remember { mutableStateOf<TargetAppInfo?>(null) }
     var extensions by remember { mutableStateOf<List<PatchExtension>>(emptyList()) }
     var showExtensions by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf("Abhi koi target app ya APK select nahi hua") }
+    var statusMessage by remember { mutableStateOf("No target app or APK selected yet") }
     var isBusy by remember { mutableStateOf(false) }
     var patchedOutput by remember { mutableStateOf<PatchOutput?>(null) }
 
@@ -174,7 +174,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
         scope.launch {
             isBusy = true
             patchedOutput = null
-            statusMessage = "APK inspect ho raha hai..."
+            statusMessage = "Inspecting APK..."
             val inspected = withContext(Dispatchers.IO) {
                 ExtensionManager.inspectStorageApk(context, uri)
             }
@@ -183,7 +183,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                 selectedTarget = inspected
                 statusMessage = "Selected APK: ${inspected.appName} (${inspected.packageName})"
             } else {
-                statusMessage = "Selected file valid APK nahi hai ya inspect nahi ho paya."
+                statusMessage = "The selected file is not a valid APK or could not be inspected."
             }
         }
     }
@@ -194,7 +194,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             isBusy = true
-            statusMessage = "Extension import ho raha hai..."
+            statusMessage = "Importing extension..."
             val result = withContext(Dispatchers.IO) {
                 ExtensionManager.importFromUri(context, uri)
             }
@@ -214,7 +214,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
         extensions.filter { it.enabled && ExtensionManager.isCompatible(it, selectedTarget) }
     }
     val extensionsButtonLabel = if (showExtensions) {
-        "Extensions Band Karo"
+        "Hide Extensions"
     } else {
         "Extensions (${compatibleEnabledExtensions.size} ON)"
     }
@@ -245,7 +245,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Kisi bhi APK ko apne style me patch karo",
+                        text = "Patch and customize any Android APK",
                         style = MaterialTheme.typography.bodyMedium,
                         color = SpiceTextSecondary
                     )
@@ -321,7 +321,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                         onClick = {
                             scope.launch {
                                 isBusy = true
-                                statusMessage = "Ad strings scan shuru ho raha hai..."
+                                statusMessage = "Starting ad-string scan..."
                                 val result = runCatching {
                                     withContext(Dispatchers.IO) {
                                         ApkPatchEngine.scanTargetAdStrings(
@@ -400,13 +400,13 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                         onUninstall = {
                             ApkPatchEngine.promptUninstallOriginal(context, currentTarget.packageName)
                             statusMessage =
-                                "Uninstall dialog khul gaya. Uninstall ke baad Install tap karein."
+                                "Uninstall dialog opened. Tap Install once uninstallation completes."
                         },
                         onInstall = {
                             if (!ApkPatchEngine.canInstallUnknownApps(context)) {
                                 ApkPatchEngine.openUnknownAppsSettings(context)
                                 statusMessage =
-                                    "Settings me 'Allow from this source' enable karein, phir dubara Install tap karein."
+                                    "Enable 'Allow from this source' in Settings, then tap Install again."
                             } else {
                                 scope.launch {
                                     statusMessage = "Installing patched APK(s)..."
@@ -456,7 +456,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = SpiceAccent)
                         ) {
                             Text(
-                                text = "+ File se lagao",
+                                text = "+ Import File",
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -472,7 +472,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = SpiceAccent)
                         ) {
                             Text(
-                                text = "+ URL se lagao",
+                                text = "+ Import URL",
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -489,7 +489,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                             colors = CardDefaults.cardColors(containerColor = SpiceCard)
                         ) {
                             Text(
-                                text = "Koi extension load nahi hua.",
+                                text = "No extensions loaded.",
                                 modifier = Modifier.padding(16.dp),
                                 color = SpiceTextSecondary,
                                 style = MaterialTheme.typography.bodyMedium
@@ -535,7 +535,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                 ) {
                     Text(
                         text = if (showAdGuard) {
-                            "Live Spotify Ad Guard Band Karo"
+                            "Hide Live Spotify Ad Guard"
                         } else {
                             "Live Spotify Ad Guard"
                         },
@@ -594,7 +594,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                     scope.launch {
                         isBusy = true
                         patchedOutput = null
-                        statusMessage = "Patching ${target.appName} shuru ho raha hai..."
+                        statusMessage = "Starting patch for ${target.appName}..."
                         val result = runCatching {
                             withContext(Dispatchers.IO) {
                                 ApkPatchEngine.patchAndSignTarget(
@@ -669,7 +669,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                 showUrlDialog = false
                 scope.launch {
                     isBusy = true
-                    statusMessage = "URL se extension download ho raha hai..."
+                    statusMessage = "Downloading extension from URL..."
                     val result = withContext(Dispatchers.IO) {
                         ExtensionManager.importFromUrl(context, url)
                     }
@@ -694,7 +694,7 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                 val clipboard =
                     context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(ClipData.newPlainText("SpicePatch Ad Scan", report))
-                statusMessage = "Scan report clipboard me copy ho gaya."
+                statusMessage = "Scan report copied to clipboard."
             },
             onDismiss = { scanReportText = null }
         )
@@ -1044,7 +1044,7 @@ private fun InstalledAppsDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Koi matching app nahi mila.",
+                                text = "No matching apps found.",
                                 color = SpiceTextSecondary
                             )
                         }
@@ -1145,7 +1145,7 @@ private fun ImportUrlDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Direct ya GitHub Raw URL paste karein (.json, .zip, .dex, .jar)",
+                    text = "Paste a direct or GitHub Raw URL (.json, .zip, .dex, .jar)",
                     style = MaterialTheme.typography.bodySmall,
                     color = SpiceTextSecondary
                 )
@@ -1414,7 +1414,7 @@ private fun LiveAdGuardCard(
                         color = SpiceTextPrimary
                     )
                     Text(
-                        text = "Ad aate hi volume 0, song aate hi wapas",
+                        text = "Mutes volume during ads and restores it when music resumes",
                         style = MaterialTheme.typography.labelSmall,
                         color = SpiceTextSecondary
                     )
@@ -1445,7 +1445,7 @@ private fun LiveAdGuardCard(
                         color = SpiceTextPrimary
                     )
                     Text(
-                        text = "Shizuku se ad break turant skip karo",
+                        text = "Automatically skip ad breaks via Shizuku",
                         style = MaterialTheme.typography.labelSmall,
                         color = SpiceTextSecondary
                     )

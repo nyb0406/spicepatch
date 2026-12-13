@@ -51,7 +51,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +69,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.nyb0406.spicepatch.ui.theme.SpicePatchTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -118,9 +123,41 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
     var showUrlDialog by remember { mutableStateOf(false) }
     var scanReportText by remember { mutableStateOf<String?>(null) }
 
+    var showAdGuard by remember { mutableStateOf(false) }
+    var notificationAccessEnabled by remember {
+        mutableStateOf(AdGuardPrefs.isNotificationListenerEnabled(context))
+    }
+    var autoMuteEnabled by remember {
+        mutableStateOf(AdGuardPrefs.isAutoMuteEnabled(context))
+    }
+    var autoSkipEnabled by remember {
+        mutableStateOf(AdGuardPrefs.isAutoSkipEnabled(context))
+    }
+    val adGuardSnapshot by AdGuardState.snapshot.collectAsState()
+    val shizukuStatus by ShizukuBridge.status.collectAsState()
+
     LaunchedEffect(Unit) {
+        ShizukuBridge.init(context)
         extensions = withContext(Dispatchers.IO) {
             ExtensionManager.loadExtensions(context)
+        }
+    }
+
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        if (lifecycleOwner == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    notificationAccessEnabled = AdGuardPrefs.isNotificationListenerEnabled(context)
+                    ShizukuBridge.refreshStatus(context)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
         }
     }
 
@@ -484,6 +521,67 @@ fun SpicePatchHome(modifier: Modifier = Modifier) {
                             }
                         )
                     }
+                }
+            }
+
+            item {
+                OutlinedButton(
+                    onClick = { showAdGuard = !showAdGuard },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, if (showAdGuard) SpiceAccent else SpiceCardBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SpiceAccent)
+                ) {
+                    Text(
+                        text = if (showAdGuard) {
+                            "Live Spotify Ad Guard Band Karo"
+                        } else {
+                            "Live Spotify Ad Guard"
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            if (showAdGuard) {
+                item {
+                    LiveAdGuardCard(
+                        notificationAccessEnabled = notificationAccessEnabled,
+                        shizukuStatus = shizukuStatus,
+                        autoMuteEnabled = autoMuteEnabled,
+                        autoSkipEnabled = autoSkipEnabled,
+                        snapshot = adGuardSnapshot,
+                        onGrantNotificationAccess = {
+                            AdGuardPrefs.openNotificationAccessSettings(context)
+                        },
+                        onShizukuAction = {
+                            when (shizukuStatus) {
+                                ShizukuStatus.NOT_INSTALLED ->
+                                    ShizukuBridge.openShizukuDownloadPage(context)
+
+                                ShizukuStatus.NOT_RUNNING -> {
+                                    if (!ShizukuBridge.openShizukuApp(context)) {
+                                        ShizukuBridge.openShizukuDownloadPage(context)
+                                    }
+                                }
+
+                                ShizukuStatus.PERMISSION_NEEDED ->
+                                    ShizukuBridge.requestPermission()
+
+                                ShizukuStatus.READY ->
+                                    ShizukuBridge.refreshStatus(context)
+                            }
+                        },
+                        onAutoMuteChanged = { checked ->
+                            autoMuteEnabled = checked
+                            AdGuardPrefs.setAutoMuteEnabled(context, checked)
+                        },
+                        onAutoSkipChanged = { checked ->
+                            autoSkipEnabled = checked
+                            AdGuardPrefs.setAutoSkipEnabled(context, checked)
+                        }
+                    )
                 }
             }
         }
@@ -1148,6 +1246,242 @@ private fun ScanReportDialog(
             }
         }
     )
+}
+
+@Composable
+private fun LiveAdGuardCard(
+    notificationAccessEnabled: Boolean,
+    shizukuStatus: ShizukuStatus,
+    autoMuteEnabled: Boolean,
+    autoSkipEnabled: Boolean,
+    snapshot: AdGuardSnapshot,
+    onGrantNotificationAccess: () -> Unit,
+    onShizukuAction: () -> Unit,
+    onAutoMuteChanged: (Boolean) -> Unit,
+    onAutoSkipChanged: (Boolean) -> Unit
+) {
+    val shizukuStatusText = when (shizukuStatus) {
+        ShizukuStatus.NOT_INSTALLED -> "Not Installed"
+        ShizukuStatus.NOT_RUNNING -> "Stopped"
+        ShizukuStatus.PERMISSION_NEEDED -> "Permission Needed"
+        ShizukuStatus.READY -> "Ready"
+    }
+    val shizukuStatusColor = when (shizukuStatus) {
+        ShizukuStatus.READY -> SpiceGreen
+        ShizukuStatus.PERMISSION_NEEDED, ShizukuStatus.NOT_RUNNING -> SpiceWarning
+        ShizukuStatus.NOT_INSTALLED -> SpiceDanger
+    }
+    val shizukuActionLabel = when (shizukuStatus) {
+        ShizukuStatus.NOT_INSTALLED -> "Install Shizuku"
+        ShizukuStatus.NOT_RUNNING -> "Start Shizuku App"
+        ShizukuStatus.PERMISSION_NEEDED -> "Grant Permission"
+        ShizukuStatus.READY -> "Ready"
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = SpiceCard),
+        border = BorderStroke(1.dp, SpiceCardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Live Spotify Ad Guard",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = SpiceTextPrimary
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Notification Access",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SpiceTextPrimary
+                    )
+                    Text(
+                        text = if (notificationAccessEnabled) {
+                            if (snapshot.serviceConnected) "Active (Connected)" else "Active"
+                        } else {
+                            "Required for ad detection"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (notificationAccessEnabled) SpiceGreen else SpiceWarning
+                    )
+                }
+                if (notificationAccessEnabled) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = SpiceGreen.copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = "Active",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SpiceGreen
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onGrantNotificationAccess,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SpiceAccent,
+                            contentColor = SpiceBg
+                        )
+                    ) {
+                        Text(
+                            text = "Grant Access",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Shizuku (for 2s Auto-Skip)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SpiceTextPrimary
+                    )
+                    Text(
+                        text = shizukuStatusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = shizukuStatusColor
+                    )
+                }
+                if (shizukuStatus == ShizukuStatus.READY) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = SpiceGreen.copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = "Ready",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SpiceGreen
+                        )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onShizukuAction,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        border = BorderStroke(1.dp, SpiceAccent),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = SpiceAccent)
+                    ) {
+                        Text(
+                            text = shizukuActionLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = SpiceCardBorder)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto-Mute Ads",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SpiceTextPrimary
+                    )
+                    Text(
+                        text = "Ad aate hi volume 0, song aate hi wapas",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SpiceTextSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = autoMuteEnabled,
+                    onCheckedChange = onAutoMuteChanged,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = SpiceBg,
+                        checkedTrackColor = SpiceAccent,
+                        uncheckedThumbColor = SpiceTextSecondary,
+                        uncheckedTrackColor = SpiceBg
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto-Skip Ads (2s via Shizuku)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SpiceTextPrimary
+                    )
+                    Text(
+                        text = "Shizuku se ad break turant skip karo",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SpiceTextSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = autoSkipEnabled,
+                    onCheckedChange = onAutoSkipChanged,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = SpiceBg,
+                        checkedTrackColor = SpiceGreen,
+                        uncheckedThumbColor = SpiceTextSecondary,
+                        uncheckedTrackColor = SpiceBg
+                    )
+                )
+            }
+
+            HorizontalDivider(color = SpiceCardBorder)
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Now: ${snapshot.lastTrackLabel} • Ads handled: ${snapshot.adsHandledCount}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (snapshot.isAdActive) SpiceWarning else SpiceAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = snapshot.lastEvent,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SpiceTextSecondary
+                )
+            }
+        }
+    }
 }
 
 @Preview(showBackground = true)
